@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>DocFill Immobiliare</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#f1f5f9;font-family:system-ui,sans-serif;min-height:100vh;font-size:14px;}
+input,select,textarea,button{font-family:inherit;font-size:14px;}
+button{cursor:pointer;}
+.card{background:white;border-radius:14px;border:1px solid #e2e8f0;padding:16px;margin-bottom:12px;}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px;}
+.label{font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:3px;}
+.input{padding:7px 10px;border-radius:8px;border:1.5px solid #e2e8f0;width:100%;outline:none;color:#0f172a;}
+.input.empty{border-color:#fde68a;background:#fffbeb;}
+.btn-primary{padding:11px 18px;border-radius:9px;border:none;background:#3b82f6;color:white;font-weight:700;}
+.btn-ghost{padding:9px 14px;border-radius:9px;border:1.5px solid #e2e8f0;background:white;color:#475569;font-weight:600;}
+.btn-dark{padding:7px 13px;border-radius:8px;border:none;background:#0f172a;color:white;font-weight:600;font-size:12px;}
+.btn-green{padding:7px 13px;border-radius:8px;border:none;background:#059669;color:white;font-weight:600;font-size:12px;}
+.btn-indigo{padding:7px 13px;border-radius:8px;border:1.5px solid #6366f1;background:#eef2ff;color:#4338ca;font-weight:600;font-size:12px;}
+.dropzone{border:2px dashed #cbd5e1;border-radius:12px;transition:all .2s;text-align:center;cursor:pointer;padding:16px;}
+.dropzone.over{border-color:#6366f1;background:#eef2ff;}
+.dropzone:hover{border-color:#94a3b8;}
+.info-box{padding:7px 12px;border-radius:8px;font-size:12px;margin-bottom:8px;}
+.tpl-card{background:white;border:2px solid #e2e8f0;border-radius:11px;padding:13px;cursor:pointer;position:relative;transition:box-shadow .15s;}
+.tpl-card:hover{box-shadow:0 4px 14px rgba(0,0,0,.10);}
+.step-bar{background:white;border-bottom:1px solid #e2e8f0;padding:11px 16px;}
+.step-dot{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;}
+.step-line{flex:1;height:2px;margin:0 4px;margin-bottom:12px;}
+.tag{font-size:11px;padding:2px 9px;border-radius:12px;font-weight:700;}
+textarea{resize:vertical;outline:none;width:100%;}
+::-webkit-scrollbar{width:6px;} ::-webkit-scrollbar-track{background:#f1f5f9;} ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px;}
+#doc-output{background:white;border:1px solid #e2e8f0;border-radius:13px;padding:18px 14px;font-family:'Courier New',Courier,monospace;font-size:12.5px;line-height:1.85;white-space:pre-wrap;color:#1e293b;overflow-x:auto;min-height:150px;}
+#doc-edit{width:100%;min-height:420px;padding:16px;border-radius:13px;border:1.5px solid #6366f1;font-family:'Courier New',Courier,monospace;font-size:12.5px;line-height:1.85;color:#1e293b;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// ── CONFIG ────────────────────────────────────────────────
+const TODAY = new Date().toLocaleDateString("it-IT");
+const AGENCY = {nome:"Agenzia Immobiliare",indirizzo:"Via Roma, 1 - 16121 Genova (GE)",tel:"010 000 0000",email:"info@agenzia.it",piva:"01234567890",rea:"GE-123456"};
+const FIELDS = [
+  {key:"nome",label:"Nome"},{key:"cognome",label:"Cognome"},
+  {key:"data_nascita",label:"Data di Nascita"},{key:"luogo_nascita",label:"Luogo di Nascita"},
+  {key:"codice_fiscale",label:"Codice Fiscale"},{key:"indirizzo",label:"Indirizzo"},
+  {key:"comune_residenza",label:"Comune"},{key:"provincia_residenza",label:"Provincia"},
+  {key:"cap",label:"CAP"},{key:"tipo_documento",label:"Tipo Documento"},
+  {key:"numero_documento",label:"Numero Documento"},{key:"rilasciato_da",label:"Rilasciato da"},
+  {key:"scadenza_documento",label:"Scadenza"},
+];
+const EMPTY = {nome:"",cognome:"",data_nascita:"",luogo_nascita:"",codice_fiscale:"",indirizzo:"",comune_residenza:"",provincia_residenza:"",cap:"",tipo_documento:"",numero_documento:"",rilasciato_da:"",scadenza_documento:""};
+const DOC_TYPES = [
+  {key:"visura",label:"Visura Catastale",icon:"🏗"},{key:"planimetria",label:"Planimetria",icon:"📐"},
+  {key:"ape",label:"APE / Cert. Energetica",icon:"⚡"},{key:"rogito",label:"Rogito / Atto",icon:"📜"},
+  {key:"contratto",label:"Contratto Precedente",icon:"🗂"},{key:"altro",label:"Altro",icon:"📎"},
+];
+const COLORS = ["#6366f1","#ec4899","#14b8a6","#f59e0b","#ef4444","#8b5cf6"];
+
+// ── STATE ─────────────────────────────────────────────────
+const S = {
+  view:"main", step:1,
+  idMode:"file", idFile:null, idPrev:null,
+  ocrProgress:0, ocrStatus:"", ocrRaw:"",
+  pasteText:"",
+  extraDocs:[], extraPastes:[],
+  loading:false,
+  cdata:{...EMPTY},
+  selTpl:null, docTxt:"", docEditable:false,
+  customTpls:[],
+  showRaw:false,
+};
+
+// ── HELPERS ───────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2,9);
+const qs = id => document.getElementById(id);
+
+function loadScript(src){
+  return new Promise((res,rej)=>{
+    if(document.querySelector('script[src="'+src+'"]')){res();return;}
+    const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);
+  });
+}
+function toAB(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.onerror=rej;r.readAsArrayBuffer(f);});}
+function toText(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.onerror=rej;r.readAsText(f,"utf-8");});}
+
+async function fileToCanvas(file){
+  const ext = file.name.split(".").pop().toLowerCase();
+  if(ext==="pdf"||file.type==="application/pdf"){
+    await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const ab=await toAB(file);
+    const pdf=await window.pdfjsLib.getDocument({data:ab}).promise;
+    const page=await pdf.getPage(1);
+    const vp=page.getViewport({scale:2.5});
+    const canvas=document.createElement("canvas");
+    canvas.width=vp.width;canvas.height=vp.height;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
+    await page.render({canvasContext:ctx,viewport:vp}).promise;
+    return canvas.toDataURL("image/png");
+  }
+  return new Promise(res=>{
+    const img=new Image(), url=URL.createObjectURL(file);
+    img.onload=()=>{
+      const canvas=document.createElement("canvas");
+      const scale=Math.max(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
+      canvas.width=img.naturalWidth*scale; canvas.height=img.naturalHeight*scale;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="white"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      URL.revokeObjectURL(url); res(canvas.toDataURL("image/png"));
+    };img.src=url;
+  });
+}
+
+async function runOCR(file, onProgress){
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js");
+  const imgSrc=await fileToCanvas(file);
+  onProgress&&onProgress(5,"Avvio OCR...");
+  const worker=await Tesseract.createWorker("ita+eng",1,{
+    logger:m=>{
+      if(m.status==="recognizing text") onProgress&&onProgress(10+Math.round(m.progress*85),"Riconoscimento testo...");
+      if(m.status==="loading tesseract core") onProgress&&onProgress(3,"Caricamento motore...");
+      if(m.status==="loading language traineddata") onProgress&&onProgress(6,"Caricamento lingua...");
+    }
+  });
+  const {data:{text}}=await worker.recognize(imgSrc);
+  await worker.terminate();
+  onProgress&&onProgress(100,"Completato");
+  return text;
+}
+
+async function extractExtraText(file){
+  const ext=file.name.split(".").pop().toLowerCase();
+  if(ext==="docx"){
+    await loadScript("https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js");
+    const ab=await toAB(file);
+    const r=await mammoth.extractRawText({arrayBuffer:ab});
+    return r.value;
+  }
+  if(ext==="pdf"||file.type==="application/pdf"){
+    await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const ab=await toAB(file);
+    const pdf=await window.pdfjsLib.getDocument({data:ab}).promise;
+    let txt="";
+    for(let p=1;p<=Math.min(pdf.numPages,5);p++){
+      const page=await pdf.getPage(p);
+      const tc=await page.getTextContent();
+      txt+=tc.items.map(i=>i.str).join(" ")+"\n";
+    }
+    if(txt.trim().length>100) return txt;
+    return await runOCR(file,null);
+  }
+  if(file.type.startsWith("image/")) return await runOCR(file,null);
+  return await toText(file);
+}
+
+function parseItalianDoc(rawText){
+  const d={...EMPTY};
+  const flat=rawText.replace(/\n+/g," ").replace(/\s+/g," ");
+  const lines=rawText.split("\n").map(l=>l.trim()).filter(Boolean);
+  const cfM=flat.match(/\b([A-Z]{6}[0-9LMNPQRSTUV]{2}[ABCDEHLMPRST][0-9LMNPQRSTUV]{2}[A-Z0-9][0-9LMNPQRSTUV]{3}[A-Z])\b/i);
+  if(cfM) d.codice_fiscale=cfM[1].toUpperCase();
+  const dates=[...flat.matchAll(/\b(\d{1,2})[\/\.](\d{1,2})[\/\.](\d{2,4})\b/g)].map(m=>{
+    const y=m[3].length===2?"20"+m[3]:m[3];
+    return m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+y;
+  });
+  if(dates.length>=1) d.data_nascita=dates[0];
+  if(dates.length>=2) d.scadenza_documento=dates[dates.length-1];
+  const dn=flat.match(/\b([A-Z]{2}\d{5}[A-Z0-9]{0,2})\b/);
+  if(dn) d.numero_documento=dn[1].toUpperCase();
+  if(/passport/i.test(flat)) d.tipo_documento="Passaporto";
+  else if(/patente/i.test(flat)) d.tipo_documento="Patente di Guida";
+  else d.tipo_documento="Carta d'Identita";
+  const capM=flat.match(/\b(\d{5})\b/); if(capM) d.cap=capM[1];
+  const provM=flat.match(/\(([A-Z]{2})\)/); if(provM) d.provincia_residenza=provM[1];
+  for(let i=0;i<lines.length;i++){
+    const lo=lines[i].toLowerCase();
+    const next=lines[i+1]?lines[i+1].trim():"";
+    const rest=n=>lines[i].replace(new RegExp(n,"gi"),"").replace(/[:;\s]+$/,"").trim();
+    if(/\bcognome\b/.test(lo)&&!/nome e/.test(lo)){const v=rest("cognome|surname");if(v||next) d.cognome=v||next;}
+    if(/\bnome\b/.test(lo)&&!/cognome/.test(lo)){const v=rest("nome|given|name");if(v||next) d.nome=v||next;}
+    if(/nato|luogo.*nasc|born/.test(lo)){const v=rest("nato.*?a|luogo.*?nascita|born.*?in");if(v||next) d.luogo_nascita=v||next;}
+    if(/rilasciata?|emessa?/.test(lo)){const v=rest("rilasciata?|da|emessa?");if(v||next) d.rilasciato_da=v||next;}
+    if(/indirizzo|via |viale |corso |piazza /.test(lo)){const v=rest("indirizzo|residenza");if(v) d.indirizzo=v;}
+    if(/\bcomune\b/.test(lo)&&!/documento/.test(lo)){const v=rest("comune");if(v) d.comune_residenza=v;}
+  }
+  return d;
+}
+
+function applySubstitutions(text,d){
+  const fn=(d.nome+" "+d.cognome).trim();
+  const rules=[
+    [/\[nome\s+e\s+cognome\]/gi,fn],[/\[nome\]/gi,d.nome],[/\[cognome\]/gi,d.cognome],
+    [/\[data\s*di\s*nascita\]/gi,d.data_nascita],[/\[luogo\s*di\s*nascita\]/gi,d.luogo_nascita],
+    [/\[codice\s*fiscale\]/gi,d.codice_fiscale],[/\[indirizzo\]/gi,d.indirizzo],
+    [/\[comune\]/gi,d.comune_residenza],[/\[provincia\]/gi,d.provincia_residenza],[/\[cap\]/gi,d.cap],
+    [/\[tipo\s*documento\]/gi,d.tipo_documento],[/\[numero\s*documento\]/gi,d.numero_documento],
+    [/\[rilasciato\s*da\]/gi,d.rilasciato_da],[/\[scadenza\]/gi,d.scadenza_documento],
+    [/\{nome\s+e\s+cognome\}/gi,fn],[/\{nome\}/gi,d.nome],[/\{cognome\}/gi,d.cognome],
+    [/\{codice.?fiscale\}/gi,d.codice_fiscale],[/\{data.?nascita\}/gi,d.data_nascita],
+    [/((?:nome\s*e\s*cognome|cognome\s*e\s*nome)[\s:]+)_{2,}/gi,"$1"+fn],
+    [/(cognome[\s:]+)_{2,}/gi,"$1"+d.cognome],[/(nome[\s:]+)_{2,}/gi,"$1"+d.nome],
+    [/(data\s*(?:di)?\s*nascita[\s:]+)_{2,}/gi,"$1"+d.data_nascita],
+    [/(luogo\s*(?:di)?\s*nascita[\s:]+)_{2,}/gi,"$1"+d.luogo_nascita],
+    [/(codice\s*fiscale[\s:]+)_{2,}/gi,"$1"+d.codice_fiscale],
+    [/(indirizzo[\s:]+)_{2,}/gi,"$1"+d.indirizzo],
+    [/(comune[\s\w]*[\s:]+)_{2,}/gi,"$1"+d.comune_residenza],
+    [/(cap[\s:]+)_{2,}/gi,"$1"+d.cap],[/(provincia[\s:]+)_{2,}/gi,"$1"+d.provincia_residenza],
+    [/(n\.\s*documento[\s:]+)_{2,}/gi,"$1"+d.numero_documento],
+    [/(numero\s*documento[\s:]+)_{2,}/gi,"$1"+d.numero_documento],
+    [/(rilasciato\s*da[\s:]+)_{2,}/gi,"$1"+d.rilasciato_da],
+    [/(scadenza[\s:]+)_{2,}/gi,"$1"+d.scadenza_documento],
+    [/(data\s*odierna[\s:]+)_{2,}/gi,"$1"+TODAY],
+    [/Il\/La sottoscritto\/a\s+_{3,}/gi,"Il/La sottoscritto/a "+fn],
+    [/nato\/a\s+a\s+_{3,}/gi,"nato/a a "+d.luogo_nascita],
+    [/nato\/a\s+il\s+_{3,}/gi,"nato/a il "+d.data_nascita],
+    [/C\.F\.?\s*:?\s*_{3,}/gi,"C.F.: "+d.codice_fiscale],
+  ];
+  let out=text;
+  for(const[pat,val]of rules){if(val&&val.trim()) out=out.replace(pat,val);}
+  return out;
+}
+
+// ── BUILTIN TEMPLATES ─────────────────────────────────────
+const H=()=>`${AGENCY.nome}\n${AGENCY.indirizzo}\nTel: ${AGENCY.tel}  |  Email: ${AGENCY.email}\nP.IVA: ${AGENCY.piva}  |  REA: ${AGENCY.rea}\n\nGenova, ${TODAY}\n\n`;
+const Sig=n=>`\n\n_________________________________     _________________________________\nFirma del Cliente                             Per l'Agenzia\n${n}`;
+const Dd=d=>`${d.tipo_documento} n. ${d.numero_documento}, ril. da ${d.rilasciato_da}, sc. ${d.scadenza_documento}`;
+const BUILTIN={
+  lettera_incarico:{name:"Lettera di Incarico",icon:"📋",desc:"Conferimento incarico di mediazione",color:"#4f46e5",
+    gen:d=>{const fn=d.nome+" "+d.cognome;return H()+`============================================================\nLETTERA DI INCARICO DI MEDIAZIONE\n============================================================\n\nIl/La sottoscritto/a ${fn}, nato/a a ${d.luogo_nascita} il ${d.data_nascita},\nresidente in ${d.indirizzo}, ${d.comune_residenza} (${d.provincia_residenza}), CAP ${d.cap},\nC.F.: ${d.codice_fiscale}, munito/a di ${Dd(d)},\n\nCONFERISCE a ${AGENCY.nome} l'incarico di mediazione per:\n\n  Indirizzo:   _______________________________________________\n  Descrizione: _______________________________________________\n  Prezzo:      EUR ___________________________________________\n  Durata:      ________ mesi\n  Provv. vend: _______% + IVA\n  Provv. acq.: _______% + IVA\n\nLetto, confermato e sottoscritto.`+Sig(fn);}},
+  mandato_esclusiva:{name:"Mandato Vendita (Esclusiva)",icon:"🔒",desc:"Mandato con clausola di esclusiva",color:"#dc2626",
+    gen:d=>{const fn=d.nome+" "+d.cognome;return H()+`============================================================\nMANDATO DI VENDITA IN ESCLUSIVA\n============================================================\n\nIl/La sottoscritto/a ${fn}, nato/a a ${d.luogo_nascita} il ${d.data_nascita},\nresidente in ${d.indirizzo}, ${d.comune_residenza} (${d.provincia_residenza}), CAP ${d.cap},\nC.F.: ${d.codice_fiscale}, munito/a di ${Dd(d)},\n\nCONFERISCE IN ESCLUSIVA a ${AGENCY.nome} il mandato di vendita:\n  Indirizzo:  _______________________________________________\n  Tipologia:  _______________  Mq: ____  Piano: ____  Locali: ____\n  Catastale:  Fg. _______  Sub. _______  Cat. _______\n  Prezzo:     EUR _____________   Durata: ________ mesi\n  Provv. vend.: _______% + IVA  |  Acq.: _______% + IVA\n\nLetto, confermato e sottoscritto.`+Sig(fn);}},
+  mandato_vendita:{name:"Mandato Vendita (Non Escl.)",icon:"📝",desc:"Mandato senza esclusiva",color:"#0891b2",
+    gen:d=>{const fn=d.nome+" "+d.cognome;return H()+`============================================================\nMANDATO DI VENDITA NON ESCLUSIVO\n============================================================\n\nIl/La sottoscritto/a ${fn}, nato/a a ${d.luogo_nascita} il ${d.data_nascita},\nresidente in ${d.indirizzo}, ${d.comune_residenza} (${d.provincia_residenza}), CAP ${d.cap},\nC.F.: ${d.codice_fiscale}, munito/a di ${Dd(d)},\n\nCONFERISCE a ${AGENCY.nome} mandato NON ESCLUSIVO di vendita:\n  Indirizzo:  _______________________________________________\n  Tipologia:  _______________  Mq: ____  Piano: ____  Locali: ____\n  Prezzo:     EUR _____________   Durata: ________ mesi\n  Provv. vend.: _______% + IVA  |  Acq.: _______% + IVA\n\nLetto, confermato e sottoscritto.`+Sig(fn);}},
+  mandato_ricerca:{name:"Mandato di Ricerca",icon:"🔍",desc:"Ricerca immobile per acquirente",color:"#059669",
+    gen:d=>{const fn=d.nome+" "+d.cognome;return H()+`============================================================\nMANDATO DI RICERCA IMMOBILIARE\n============================================================\n\nIl/La sottoscritto/a ${fn}, nato/a a ${d.luogo_nascita} il ${d.data_nascita},\nresidente in ${d.indirizzo}, ${d.comune_residenza} (${d.provincia_residenza}), CAP ${d.cap},\nC.F.: ${d.codice_fiscale}, munito/a di ${Dd(d)},\n\nINCARICA ${AGENCY.nome} di ricercare un immobile:\n  Tipologia: _____________  Zona: _____________\n  Sup: da __ a __ mq   Locali: ___   Budget: EUR _____________\n  Durata: ________ mesi   Provvigione: _______% + IVA\n\nLetto, confermato e sottoscritto.`+Sig(fn);}},
+  privacy:{name:"Informativa Privacy GDPR",icon:"🔐",desc:"Consenso trattamento dati",color:"#7c3aed",
+    gen:d=>{const fn=d.nome+" "+d.cognome;return H()+`============================================================\nINFORMATIVA TRATTAMENTO DATI (Reg. UE 2016/679)\n============================================================\n\nTitolare: ${AGENCY.nome}  |  Contatto: ${AGENCY.email}\nFinalita': mediazione immobiliare, adempimenti di legge\nConservazione: 10 anni  |  Diritti: artt. 15-22 GDPR\n\nIl/La sottoscritto/a ${fn}, nato/a il ${d.data_nascita} a ${d.luogo_nascita},\nC.F. ${d.codice_fiscale}:\n\n[ ] ACCONSENTE al trattamento per finalita' di mediazione\n[ ] ACCONSENTE all'invio di comunicazioni commerciali\n[ ] NON ACCONSENTE all'invio di comunicazioni commerciali\n\nLetto, confermato e sottoscritto.`+Sig(fn);}},
+  scheda_cliente:{name:"Scheda Cliente",icon:"👤",desc:"Raccolta dati anagrafica",color:"#d97706",
+    gen:d=>{return H()+`============================================================\nSCHEDA CLIENTE\n============================================================\n  Nome: ${d.nome}   Cognome: ${d.cognome}\n  Nascita: ${d.data_nascita} a ${d.luogo_nascita}\n  C.F.: ${d.codice_fiscale}\n  Residenza: ${d.indirizzo}, ${d.cap} ${d.comune_residenza} (${d.provincia_residenza})\n  ${d.tipo_documento} n. ${d.numero_documento}\n  Rilasciato: ${d.rilasciato_da}  -  Scadenza: ${d.scadenza_documento}\n\n  Tel: ___________________  Cell: ___________________\n  Email: _______________________________________\n\n  Operazione: [ ] Vendita  [ ] Acquisto  [ ] Locazione\n  Budget: EUR _______________________\n\nAgente: _______________________   Data: ${TODAY}\nFirma: _________________________`;}},
+};
+
+// ── STORAGE ───────────────────────────────────────────────
+function storageList(prefix){return Object.keys(localStorage).filter(k=>k.startsWith(prefix));}
+function storageGet(k){const v=localStorage.getItem(k);return v?JSON.parse(v):null;}
+function storageSet(k,v){localStorage.setItem(k,JSON.stringify(v));}
+function storageDel(k){localStorage.removeItem(k);}
+
+function loadCustomTpls(){
+  S.customTpls=storageList("tpl:").map(k=>storageGet(k)).filter(Boolean);
+  S.customTpls.sort((a,b)=>new Date(b.uploadedAt)-new Date(a.uploadedAt));
+}
+
+// ── RENDER ────────────────────────────────────────────────
+function render(){
+  const app=qs("app");
+  app.innerHTML=`
+    ${renderHeader()}
+    ${S.view==="templates"?renderTemplates():renderMainFlow()}
+  `;
+  attachEvents();
+}
+
+function renderHeader(){
+  return `<div style="background:#0f172a;color:white;padding:11px 16px;display:flex;align-items:center;justify-content:space-between;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span style="font-size:22px">🏠</span>
+      <div><div style="font-weight:700;font-size:15px">DocFill Immobiliare</div>
+      <div style="font-size:10px;opacity:.5;letter-spacing:.04em">COMPILAZIONE MODULISTICA — OCR LOCALE</div></div>
+    </div>
+    <button id="btn-view-toggle" style="padding:6px 12px;border-radius:8px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:white;font-weight:600;font-size:12px;">
+      ${S.view==="main"?"📂 Gestisci Moduli":"← Flusso"}
+    </button>
+  </div>`;
+}
+
+function renderStepBar(){
+  const steps=["Carica Documenti","Verifica Dati","Scegli Modulo","Documento Pronto"];
+  let html=`<div class="step-bar"><div style="display:flex;align-items:center;max-width:680px">`;
+  steps.forEach((s,i)=>{
+    const active=S.step===i+1, done=S.step>i+1;
+    const bg=done?"#22c55e":active?"#3b82f6":"#e2e8f0";
+    const col=done||active?"white":"#94a3b8";
+    const tcol=active?"#3b82f6":done?"#22c55e":"#94a3b8";
+    const fw=active||done?700:400;
+    html+=`<div style="display:flex;flex-direction:column;align-items:center;gap:3px;min-width:54px">
+      <div class="step-dot" style="background:${bg};color:${col}">${done?"✓":i+1}</div>
+      <div style="font-size:9.5px;color:${tcol};font-weight:${fw};white-space:nowrap">${s}</div>
+    </div>`;
+    if(i<steps.length-1) html+=`<div class="step-line" style="background:${done?"#22c55e":"#e2e8f0"}"></div>`;
+  });
+  return html+`</div></div>`;
+}
+
+function renderMainFlow(){
+  return renderStepBar()+`<div style="max-width:820px;margin:0 auto;padding:20px 14px">${
+    S.step===1?renderStep1():
+    S.step===2?renderStep2():
+    S.step===3?renderStep3():
+    renderStep4()
+  }</div>`;
+}
+
+function renderStep1(){
+  const modeFile=S.idMode==="file";
+  const parsedCount=S.extraDocs.filter(d=>d.text).length+S.extraPastes.filter(d=>d.text&&d.text.trim()).length;
+  const unread=S.extraDocs.filter(d=>!d.text&&!d.loading&&!d.error).length;
+
+  let extraDocRows=S.extraDocs.map(doc=>{
+    const icon=doc.loading?"⏳":doc.error?"⚠":doc.text?"✅":(DOC_TYPES.find(t=>t.key===doc.type)||{icon:"📎"}).icon;
+    const stcol=doc.error?"#dc2626":doc.text?"#16a34a":doc.loading?"#6366f1":"#94a3b8";
+    const stxt=doc.loading?"Estrazione...":doc.error?doc.error:doc.text?"Estratti "+doc.text.length+" car.":"Non elaborato";
+    const bg=doc.text?"#f0fdf4":doc.error?"#fff5f5":"#f8fafc";
+    const bc=doc.text?"#bbf7d0":doc.error?"#fecaca":"#e2e8f0";
+    const selOpts=DOC_TYPES.map(t=>`<option value="${t.key}"${doc.type===t.key?" selected":""}>${t.icon} ${t.label}</option>`).join("");
+    return `<div style="border:1.5px solid ${bc};border-radius:10px;padding:9px 11px;background:${bg};display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:7px">
+      <span style="font-size:16px">${icon}</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${doc.label}</div>
+      <div style="font-size:11px;color:${stcol}">${stxt}</div></div>
+      <select data-extra-type="${doc.id}" style="font-size:12px;padding:4px 7px;border-radius:7px;border:1.5px solid #e2e8f0;background:white">${selOpts}</select>
+      ${!doc.text&&!doc.loading?`<button class="btn-extra-read" data-id="${doc.id}" style="padding:4px 9px;border-radius:7px;border:none;background:#6366f1;color:white;font-size:11px;font-weight:600">📄 Leggi</button>`:""}
+      <button class="btn-extra-remove" data-id="${doc.id}" style="padding:4px 8px;border-radius:7px;border:1px solid #fecaca;background:#fff5f5;color:#dc2626;font-size:12px;font-weight:700">x</button>
+    </div>`;
+  }).join("");
+
+  let extraPasteRows=S.extraPastes.map((ep,i)=>{
+    const selOpts=DOC_TYPES.map(t=>`<option value="${t.key}"${ep.type===t.key?" selected":""}>${t.icon} ${t.label}</option>`).join("");
+    const hasTxt=ep.text&&ep.text.trim();
+    return `<div style="border:1.5px solid ${hasTxt?"#bbf7d0":"#e2e8f0"};border-radius:10px;padding:11px 12px;background:${hasTxt?"#f0fdf4":"#f8fafc"};margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;flex-wrap:wrap">
+        <span>📋</span>
+        <input data-paste-label="${ep.id}" value="${ep.label}" placeholder="Testo aggiuntivo ${i+1}" style="flex:1;min-width:120px;padding:4px 8px;border-radius:7px;border:1.5px solid #e2e8f0;font-size:12px;outline:none"/>
+        <select data-paste-type="${ep.id}" style="font-size:12px;padding:4px 7px;border-radius:7px;border:1.5px solid #e2e8f0;background:white">${selOpts}</select>
+        <button class="btn-paste-remove" data-id="${ep.id}" style="padding:4px 8px;border-radius:7px;border:1px solid #fecaca;background:#fff5f5;color:#dc2626;font-size:12px;font-weight:700">x</button>
+      </div>
+      <textarea data-paste-text="${ep.id}" placeholder="Incolla qui il testo del documento..." style="width:100%;min-height:80px;padding:8px 10px;border-radius:9px;border:1.5px solid #e2e8f0;font-size:12px;font-family:monospace;line-height:1.6">${ep.text||""}</textarea>
+      ${hasTxt?`<div style="font-size:11px;color:#16a34a;margin-top:3px">✓ ${ep.text.trim().split("\n").length} righe</div>`:""}
+    </div>`;
+  }).join("");
+
+  return `
+  <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 2px">Carica i Documenti del Cliente</h2>
+  <p style="color:#64748b;margin:0 0 14px;font-size:13px">OCR locale con Tesseract — nessun dato inviato a servizi esterni.</p>
+
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+      <span style="font-size:18px">🪪</span>
+      <div><div style="font-weight:700;font-size:14px;color:#0f172a">Documento d'Identita'</div>
+      <div style="font-size:12px;color:#94a3b8">Carta d'Identita', Passaporto, Patente</div></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button id="mode-file" style="flex:1;padding:10px 8px;border-radius:10px;border:2px solid ${modeFile?"#6366f1":"#e2e8f0"};background:${modeFile?"#eef2ff":"white"};text-align:center">
+        <div style="font-weight:700;font-size:13px;color:${modeFile?"#4338ca":"#475569"}">📷 Carica File</div>
+        <div style="font-size:11px;color:${modeFile?"#6366f1":"#94a3b8"}">OCR automatico</div>
+      </button>
+      <button id="mode-paste" style="flex:1;padding:10px 8px;border-radius:10px;border:2px solid ${!modeFile?"#6366f1":"#e2e8f0"};background:${!modeFile?"#eef2ff":"white"};text-align:center">
+        <div style="font-weight:700;font-size:13px;color:${!modeFile?"#4338ca":"#475569"}">📋 Copia / Incolla</div>
+        <div style="font-size:11px;color:${!modeFile?"#6366f1":"#94a3b8"}">Testo libero</div>
+      </button>
+    </div>
+
+    ${modeFile?`
+    <div class="dropzone" id="id-drop">
+      ${S.loading?`
+        <div style="font-size:28px;margin-bottom:8px">🔍</div>
+        <div style="font-weight:700;color:#6366f1;margin-bottom:8px">${S.ocrStatus||"OCR in corso..."}</div>
+        <div style="background:#e2e8f0;border-radius:99px;height:8px;overflow:hidden;margin:0 20px">
+          <div style="height:100%;background:#6366f1;border-radius:99px;width:${S.ocrProgress}%;transition:width .3s"></div>
+        </div>
+        <div style="font-size:12px;color:#94a3b8;margin-top:6px">${S.ocrProgress}%</div>
+      `:S.idFile?`
+        ${S.idPrev?`<img src="${S.idPrev}" style="max-height:120px;max-width:100%;border-radius:9px;box-shadow:0 3px 12px rgba(0,0,0,.12);margin-bottom:6px">`:""}
+        <div style="font-weight:700;color:#16a34a;font-size:13px">✓ ${S.idFile.name}</div>
+        <div style="font-size:11px;color:#94a3b8">clicca per cambiare</div>
+      `:`
+        <div style="font-size:32px;margin-bottom:6px">📷</div>
+        <div style="font-weight:700;color:#334155;font-size:13px">Trascina o clicca per selezionare</div>
+        <div style="font-size:12px;color:#94a3b8">JPG - PNG - PDF - BMP - TIFF - WEBP</div>
+      `}
+    </div>
+    <input type="file" id="id-file-input" accept="image/*,.pdf" style="display:none">
+    <div style="margin-top:8px;padding:7px 11px;border-radius:8px;background:#f0f9ff;border:1px solid #bae6fd;font-size:11px;color:#0369a1">
+      💡 L'OCR legge il documento localmente. Per risultati migliori usa immagini nitide e ben illuminate.
+    </div>
+    `:`
+    <div style="font-size:12px;color:#64748b;margin-bottom:6px">Incolla il testo del documento. I campi vengono estratti tramite regex.</div>
+    <textarea id="paste-id-text" placeholder="Nome: Mario\nCognome: Rossi\nData di nascita: 01/01/1980\nLuogo: Genova\nC.F.: RSSMRA80A01D969Z\nCarta d'Identita' n. CA00000AA\nRilasciata da: Comune di Genova\nScadenza: 31/12/2030" style="width:100%;min-height:140px;padding:10px 12px;border-radius:10px;border:1.5px solid #e2e8f0;font-size:13px;font-family:monospace;line-height:1.6">${S.pasteText||""}</textarea>
+    `}
+  </div>
+
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:18px">📁</span>
+        <div><div style="font-weight:700;font-size:14px;color:#0f172a">Documenti Aggiuntivi <span style="color:#94a3b8;font-size:12px;font-weight:400">opzionali</span></div>
+        <div style="font-size:12px;color:#94a3b8">Visura, APE, Planimetria, Rogito...</div></div>
+      </div>
+      ${parsedCount>0?`<span class="tag" style="background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0">${parsedCount} pronti</span>`:""}
+    </div>
+    ${extraDocRows}
+    ${extraPasteRows}
+    <div style="display:flex;gap:8px">
+      <div class="dropzone" id="extra-drop" style="padding:10px 14px;display:flex;align-items:center;gap:6px;flex:1;text-align:left">
+        <span style="font-size:18px">➕</span>
+        <div><div style="font-weight:600;color:#475569;font-size:13px">Carica file</div>
+        <div style="font-size:11px;color:#94a3b8">PDF - DOCX - JPG - TXT...</div></div>
+      </div>
+      <div style="width:1px;background:#e2e8f0;margin:4px 0"></div>
+      <button id="btn-add-paste" style="display:flex;align-items:center;gap:6px;padding:10px 14px;border:none;background:transparent;border-radius:10px">
+        <span style="font-size:18px">📋</span>
+        <div style="text-align:left"><div style="font-weight:600;color:#475569;font-size:13px">Incolla testo</div>
+        <div style="font-size:11px;color:#94a3b8">Campo testo libero</div></div>
+      </button>
+    </div>
+    <input type="file" id="extra-file-input" style="display:none">
+    ${unread>0?`<button id="btn-read-all" style="width:100%;padding:8px;border-radius:8px;border:1.5px solid #e2e8f0;background:white;color:#475569;font-size:12px;font-weight:700;margin-top:10px">📄 Leggi tutti (${unread})</button>`:""}
+  </div>
+
+  ${S.err?`<div style="padding:8px 12px;border-radius:8px;background:#fef2f2;color:#dc2626;font-size:13px;margin-bottom:10px">⚠ ${S.err}</div>`:""}
+
+  <button id="btn-extract" style="width:100%;padding:12px;border-radius:10px;border:none;background:${S.loading?"#94a3b8":"#3b82f6"};color:white;font-size:15px;font-weight:700" ${S.loading?"disabled":""}>
+    ${S.loading?"🔍 OCR in corso...":"🔍 Estrai Dati →"}
+  </button>
+  <div style="text-align:center;margin-top:6px;font-size:11px;color:#94a3b8">Puoi anche procedere direttamente e inserire i dati a mano</div>
+  <button id="btn-skip" style="width:100%;margin-top:4px;padding:9px;border-radius:10px;border:1.5px solid #e2e8f0;background:white;color:#64748b;font-size:13px;font-weight:600">
+    Inserisci dati manualmente →
+  </button>`;
+}
+
+function renderStep2(){
+  let fields=FIELDS.map(f=>`
+    <div style="display:flex;flex-direction:column;gap:3px">
+      <label class="label">${f.label}</label>
+      <input class="input ${S.cdata[f.key]?"":"empty"}" data-field="${f.key}" value="${(S.cdata[f.key]||"").replace(/"/g,"&quot;")}" placeholder="${f.label}">
+    </div>`).join("");
+  const parsedCount=S.extraDocs.filter(d=>d.text).length+S.extraPastes.filter(d=>d.text&&d.text.trim()).length;
+  return `
+  <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 2px">Verifica i Dati</h2>
+  <p style="color:#64748b;margin:0 0 12px;font-size:13px">Controlla e correggi i campi prima di procedere</p>
+  <div class="card"><div class="grid2">${fields}</div></div>
+  ${S.ocrRaw?`<div style="margin-bottom:10px">
+    <button id="btn-toggle-raw" style="background:none;border:none;color:#6366f1;font-size:12px;font-weight:600;padding:0;cursor:pointer">${S.showRaw?"▼ Nascondi":"▶ Mostra"} testo grezzo OCR</button>
+    ${S.showRaw?`<textarea readonly style="width:100%;min-height:100px;margin-top:6px;padding:8px 10px;border-radius:9px;border:1.5px solid #e2e8f0;font-size:11px;font-family:monospace;color:#475569;line-height:1.5">${S.ocrRaw}</textarea>`:""}
+  </div>`:""}
+  ${parsedCount>0?`<div class="info-box" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d">✓ ${parsedCount} documento/i aggiuntivo/i disponibile/i per la compilazione</div>`:""}
+  <div class="info-box" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412">💡 Campi con sfondo giallo non rilevati — inseriscili manualmente</div>
+  <div style="display:flex;gap:9px">
+    <button class="btn-ghost" id="btn-back-1">← Indietro</button>
+    <button style="flex:1;padding:11px;border-radius:9px;border:none;background:#3b82f6;color:white;font-size:14px;font-weight:700" id="btn-next-3">Conferma e Scegli Modulo →</button>
+  </div>`;
+}
+
+function renderStep3(){
+  const parsedCount=S.extraDocs.filter(d=>d.text).length+S.extraPastes.filter(d=>d.text&&d.text.trim()).length;
+  let builtinCards=Object.entries(BUILTIN).map(([k,t])=>`
+    <div class="tpl-card" data-tpl-builtin="${k}" style="border-left:5px solid ${t.color}">
+      <div style="font-size:20px">${t.icon}</div>
+      <div style="font-weight:700;color:#0f172a;font-size:13px;margin-top:4px">${t.name}</div>
+      <div style="font-size:11px;color:#94a3b8">${t.desc}</div>
+    </div>`).join("");
+  let customCards=S.customTpls.map(t=>`
+    <div class="tpl-card" data-tpl-custom="${t.id}" style="border-left:5px solid ${t.color}">
+      <div style="font-size:20px">📂</div>
+      <div style="font-weight:700;color:#0f172a;font-size:13px;margin-top:4px">${t.name}</div>
+      <div style="font-size:11px;color:#94a3b8">Formato: .${t.format} - ${t.size}</div>
+    </div>`).join("");
+  return `
+  <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 2px">Scegli il Modulo</h2>
+  <p style="color:#64748b;margin:0 0 14px;font-size:13px">Per <strong>${S.cdata.nome} ${S.cdata.cognome}</strong>${parsedCount>0?` &middot; <span style="color:#16a34a">${parsedCount} doc. aggiuntivi</span>`:""}</p>
+  <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">Moduli Predefiniti</div>
+  <div class="grid2" style="margin-bottom:16px">${builtinCards}</div>
+  ${S.customTpls.length>0?`
+    <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">Moduli Personalizzati</div>
+    <div class="grid2" style="margin-bottom:14px">${customCards}</div>
+  `:`<div style="padding:11px;border-radius:10px;background:#f8fafc;border:1px dashed #e2e8f0;font-size:13px;color:#94a3b8;text-align:center;margin-bottom:12px">📂 Vai in "Gestisci Moduli" per aggiungerne</div>`}
+  <button class="btn-ghost" id="btn-back-2">← Modifica Dati</button>`;
+}
+
+function renderStep4(){
+  if(!S.selTpl) return "";
+  const remaining=(S.docTxt.match(/_{3,}/g)||[]).length;
+  const statusHtml=remaining>0
+    ?`<span style="color:#f59e0b;font-weight:600">⚠ ${remaining} campi ancora da compilare</span>`
+    :`<span style="color:#16a34a;font-weight:600">✓ Tutti i campi rilevati compilati</span>`;
+  const allTplBtns=[
+    ...Object.entries(BUILTIN).map(([k,t])=>k!==S.selTpl.id?`<button class="btn-other-tpl" data-tpl-builtin="${k}" style="padding:4px 9px;border-radius:14px;border:1.5px solid #93c5fd;background:white;color:#1d4ed8;font-size:12px;font-weight:600">${t.icon} ${t.name}</button>`:"").join(""),
+    ...S.customTpls.map(t=>t.id!==S.selTpl.id?`<button class="btn-other-tpl" data-tpl-custom="${t.id}" style="padding:4px 9px;border-radius:14px;border:1.5px solid #93c5fd;background:white;color:#1d4ed8;font-size:12px;font-weight:600">📂 ${t.name}</button>`:"").join(""),
+  ].join("");
+  return `
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;gap:9px;flex-wrap:wrap">
+    <div><h2 style="font-size:17px;font-weight:700;color:#0f172a;margin:0 0 2px">${S.selTpl.icon||"📂"} ${S.selTpl.name}</h2>
+    <p style="color:#64748b;margin:0;font-size:13px">Per <strong>${S.cdata.nome} ${S.cdata.cognome}</strong></p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn-ghost" id="btn-back-3">← Cambia</button>
+      <button class="btn-indigo" id="btn-toggle-edit">${S.docEditable?"👁 Anteprima":"✏️ Modifica"}</button>
+      <button class="btn-green" id="btn-download-txt">💾 TXT</button>
+      <button class="btn-dark" id="btn-print">🖨 Stampa</button>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+    <div style="font-size:12px">${statusHtml}</div>
+  </div>
+  ${S.docEditable
+    ?`<textarea id="doc-edit">${S.docTxt}</textarea>`
+    :`<div id="doc-output">${S.docTxt}</div>`
+  }
+  <div style="margin-top:11px;padding:10px 13px;background:#eff6ff;border-radius:11px;border:1px solid #bfdbfe">
+    <div style="font-weight:700;color:#1d4ed8;margin-bottom:6px;font-size:12px">Genera un altro documento per ${S.cdata.nome}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${allTplBtns}</div>
+  </div>
+  <div style="margin-top:9px;text-align:center">
+    <button id="btn-new-client" style="background:none;border:none;color:#94a3b8;font-size:13px;text-decoration:underline">Nuovo cliente →</button>
+  </div>`;
+}
+
+function renderTemplates(){
+  const tplCards=S.customTpls.map(t=>`
+    <div class="tpl-card" style="border-left:5px solid ${t.color}">
+      <div style="font-size:20px">📂</div>
+      <div style="font-weight:700;color:#0f172a;font-size:13px;margin-top:4px;padding-right:28px">${t.name}</div>
+      <div style="font-size:11px;color:#94a3b8">Formato: .${t.format} - ${t.size}</div>
+      <button class="btn-tpl-delete" data-id="${t.id}" style="position:absolute;top:8px;right:8px;padding:2px 7px;border-radius:5px;border:1px solid #fecaca;background:#fff5f5;color:#dc2626;font-size:11px;font-weight:600">x</button>
+    </div>`).join("");
+  const builtinCards=Object.entries(BUILTIN).map(([k,t])=>`
+    <div class="tpl-card" style="border-left:5px solid ${t.color}">
+      <div style="font-size:20px">${t.icon}</div>
+      <div style="font-weight:700;color:#0f172a;font-size:13px;margin-top:4px">${t.name}</div>
+      <div style="font-size:11px;color:#94a3b8">${t.desc}</div>
+    </div>`).join("");
+  return `
+  <div style="max-width:820px;margin:0 auto;padding:20px 16px">
+    <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 4px">Gestione Moduli e Contratti</h2>
+    <p style="color:#64748b;margin:0 0 14px">Carica i tuoi contratti: PDF, DOCX, TXT, RTF, ODT e altri</p>
+    <div class="dropzone" id="tpl-drop">
+      <div id="tpl-drop-inner">
+        <div style="font-size:32px;margin-bottom:6px">📄</div>
+        <div style="font-weight:700;color:#334155;margin-bottom:2px">Trascina o clicca per caricare un modulo</div>
+        <div style="font-size:12px;color:#94a3b8">PDF - DOCX - TXT - RTF - ODT - HTML</div>
+      </div>
+    </div>
+    <input type="file" id="tpl-file-input" style="display:none">
+    <div id="tpl-err" style="display:none;padding:8px 12px;border-radius:8px;background:#fef2f2;color:#dc2626;font-size:13px;margin:8px 0"></div>
+    <div style="margin-top:18px;margin-bottom:6px;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.08em">Moduli Predefiniti</div>
+    <div class="grid2" style="margin-bottom:16px">${builtinCards}</div>
+    <div style="margin-bottom:6px;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.08em">Moduli Personalizzati ${S.customTpls.length>0?"("+S.customTpls.length+")":""}</div>
+    ${S.customTpls.length===0
+      ?`<div style="text-align:center;padding:18px;background:white;border-radius:11px;border:1px dashed #e2e8f0;color:#94a3b8;font-size:13px">Nessun modulo personalizzato ancora</div>`
+      :`<div class="grid2">${tplCards}</div>`}
+  </div>`;
+}
+
+// ── EVENTS ────────────────────────────────────────────────
+function attachEvents(){
+  // header toggle
+  const btnView=qs("btn-view-toggle");
+  if(btnView) btnView.onclick=()=>{S.view=S.view==="main"?"templates":"main";render();};
+
+  if(S.view==="templates"){
+    // tpl drop
+    const tplDrop=qs("tpl-drop");
+    if(tplDrop){
+      tplDrop.onclick=()=>qs("tpl-file-input").click();
+      tplDrop.ondragover=e=>{e.preventDefault();tplDrop.classList.add("over");};
+      tplDrop.ondragleave=()=>tplDrop.classList.remove("over");
+      tplDrop.ondrop=e=>{e.preventDefault();tplDrop.classList.remove("over");if(e.dataTransfer.files[0])handleTplFile(e.dataTransfer.files[0]);};
+    }
+    const tplInput=qs("tpl-file-input");
+    if(tplInput) tplInput.onchange=e=>{if(e.target.files[0])handleTplFile(e.target.files[0]);e.target.value="";};
+    document.querySelectorAll(".btn-tpl-delete").forEach(btn=>{
+      btn.onclick=e=>{e.stopPropagation();storageDel("tpl:"+btn.dataset.id);loadCustomTpls();render();};
+    });
+    return;
+  }
+
+  // step 1
+  if(S.step===1){
+    const modeFile=qs("mode-file"), modePaste=qs("mode-paste");
+    if(modeFile) modeFile.onclick=()=>{S.idMode="file";S.err="";render();};
+    if(modePaste) modePaste.onclick=()=>{S.idMode="paste";S.err="";render();};
+
+    const idDrop=qs("id-drop");
+    if(idDrop){
+      idDrop.onclick=()=>qs("id-file-input").click();
+      idDrop.ondragover=e=>{e.preventDefault();idDrop.classList.add("over");};
+      idDrop.ondragleave=()=>idDrop.classList.remove("over");
+      idDrop.ondrop=e=>{e.preventDefault();idDrop.classList.remove("over");if(e.dataTransfer.files[0])handleIdFile(e.dataTransfer.files[0]);};
+    }
+    const idInput=qs("id-file-input");
+    if(idInput) idInput.onchange=e=>{if(e.target.files[0])handleIdFile(e.target.files[0]);};
+
+    const pasteTxt=qs("paste-id-text");
+    if(pasteTxt) pasteTxt.oninput=e=>S.pasteText=e.target.value;
+
+    const extraDrop=qs("extra-drop");
+    if(extraDrop){
+      extraDrop.onclick=()=>qs("extra-file-input").click();
+      extraDrop.ondragover=e=>{e.preventDefault();extraDrop.classList.add("over");};
+      extraDrop.ondragleave=()=>extraDrop.classList.remove("over");
+      extraDrop.ondrop=e=>{e.preventDefault();extraDrop.classList.remove("over");if(e.dataTransfer.files[0])addExtraFile(e.dataTransfer.files[0]);};
+    }
+    const extraInput=qs("extra-file-input");
+    if(extraInput) extraInput.onchange=e=>{if(e.target.files[0])addExtraFile(e.target.files[0]);e.target.value="";};
+
+    document.querySelectorAll(".btn-extra-read").forEach(btn=>{
+      btn.onclick=()=>doReadExtra(btn.dataset.id);
+    });
+    document.querySelectorAll(".btn-extra-remove").forEach(btn=>{
+      btn.onclick=()=>{S.extraDocs=S.extraDocs.filter(d=>d.id!==btn.dataset.id);render();};
+    });
+    document.querySelectorAll("[data-extra-type]").forEach(sel=>{
+      sel.onchange=e=>{const d=S.extraDocs.find(d=>d.id===sel.dataset.extraType);if(d)d.type=e.target.value;};
+    });
+
+    const addPasteBtn=qs("btn-add-paste");
+    if(addPasteBtn) addPasteBtn.onclick=()=>{S.extraPastes.push({id:uid(),label:"",type:"altro",text:""});render();};
+
+    document.querySelectorAll(".btn-paste-remove").forEach(btn=>{
+      btn.onclick=()=>{S.extraPastes=S.extraPastes.filter(d=>d.id!==btn.dataset.id);render();};
+    });
+    document.querySelectorAll("[data-paste-label]").forEach(inp=>{
+      inp.oninput=e=>{const d=S.extraPastes.find(d=>d.id===inp.dataset.pasteLabel);if(d)d.label=e.target.value;};
+    });
+    document.querySelectorAll("[data-paste-type]").forEach(sel=>{
+      sel.onchange=e=>{const d=S.extraPastes.find(d=>d.id===sel.dataset.pasteType);if(d)d.type=e.target.value;};
+    });
+    document.querySelectorAll("[data-paste-text]").forEach(ta=>{
+      ta.oninput=e=>{const d=S.extraPastes.find(d=>d.id===ta.dataset.pasteText);if(d)d.text=e.target.value;};
+    });
+
+    const readAll=qs("btn-read-all");
+    if(readAll) readAll.onclick=()=>S.extraDocs.filter(d=>!d.text&&!d.loading&&!d.error).forEach(d=>doReadExtra(d.id));
+
+    const btnExtract=qs("btn-extract");
+    if(btnExtract) btnExtract.onclick=()=>S.idMode==="file"?doOCR():doPaste();
+    const btnSkip=qs("btn-skip");
+    if(btnSkip) btnSkip.onclick=()=>{S.step=2;render();};
+  }
+
+  // step 2
+  if(S.step===2){
+    document.querySelectorAll("[data-field]").forEach(inp=>{
+      inp.oninput=e=>{S.cdata[inp.dataset.field]=e.target.value;inp.className="input"+(e.target.value?"":" empty");};
+    });
+    const btnRaw=qs("btn-toggle-raw");
+    if(btnRaw) btnRaw.onclick=()=>{S.showRaw=!S.showRaw;render();};
+    const b1=qs("btn-back-1"); if(b1) b1.onclick=()=>{S.step=1;render();};
+    const b3=qs("btn-next-3"); if(b3) b3.onclick=()=>{S.step=3;render();};
+  }
+
+  // step 3
+  if(S.step===3){
+    document.querySelectorAll("[data-tpl-builtin]").forEach(card=>{
+      card.onclick=()=>{const k=card.dataset.tplBuiltin;selectTemplate({...BUILTIN[k],id:k},true);};
+    });
+    document.querySelectorAll("[data-tpl-custom]").forEach(card=>{
+      card.onclick=()=>{const t=S.customTpls.find(t=>t.id===card.dataset.tplCustom);if(t)selectTemplate(t,false);};
+    });
+    const b2=qs("btn-back-2"); if(b2) b2.onclick=()=>{S.step=2;render();};
+  }
+
+  // step 4
+  if(S.step===4){
+    const editTA=qs("doc-edit");
+    if(editTA) editTA.oninput=e=>S.docTxt=e.target.value;
+    const b3=qs("btn-back-3"); if(b3) b3.onclick=()=>{S.step=3;render();};
+    const bEdit=qs("btn-toggle-edit"); if(bEdit) bEdit.onclick=()=>{if(S.docEditable){const ta=qs("doc-edit");if(ta)S.docTxt=ta.value;}S.docEditable=!S.docEditable;render();};
+    const bDl=qs("btn-download-txt"); if(bDl) bDl.onclick=downloadTxt;
+    const bPrint=qs("btn-print"); if(bPrint) bPrint.onclick=doPrint;
+    const bNew=qs("btn-new-client"); if(bNew) bNew.onclick=()=>{S.step=1;S.idFile=null;S.idPrev=null;S.pasteText="";S.extraDocs=[];S.extraPastes=[];S.cdata={...EMPTY};S.ocrRaw="";S.docTxt="";render();};
+    document.querySelectorAll(".btn-other-tpl").forEach(btn=>{
+      btn.onclick=()=>{
+        if(btn.dataset.tplBuiltin){const k=btn.dataset.tplBuiltin;selectTemplate({...BUILTIN[k],id:k},true);}
+        else if(btn.dataset.tplCustom){const t=S.customTpls.find(t=>t.id===btn.dataset.tplCustom);if(t)selectTemplate(t,false);}
+      };
+    });
+  }
+}
+
+// ── ACTIONS ───────────────────────────────────────────────
+function handleIdFile(file){
+  S.idFile=file; S.err=""; S.ocrRaw=""; S.ocrProgress=0; S.ocrStatus="";
+  if(file.type.startsWith("image/")){const r=new FileReader();r.onload=e=>S.idPrev=e.target.result;r.readAsDataURL(file);}
+  else S.idPrev=null;
+  render();
+}
+
+function addExtraFile(file){
+  S.extraDocs.push({id:uid(),file,type:"altro",label:file.name.replace(/\.[^/.]+$/,""),text:null,loading:false,error:null});
+  render();
+}
+
+async function doReadExtra(id){
+  const doc=S.extraDocs.find(d=>d.id===id);
+  if(!doc||doc.loading)return;
+  doc.loading=true; doc.error=null; render();
+  try{const text=await extractExtraText(doc.file);doc.text=text.slice(0,8000);doc.loading=false;}
+  catch(e){doc.loading=false;doc.error=e.message||"Errore";}
+  render();
+}
+
+async function doOCR(){
+  if(!S.idFile)return;
+  S.loading=true; S.err=""; S.ocrProgress=0; S.ocrStatus="Avvio OCR..."; render();
+  try{
+    const text=await runOCR(S.idFile,(pct,msg)=>{S.ocrProgress=pct;S.ocrStatus=msg||"";render();});
+    S.ocrRaw=text;
+    S.cdata=parseItalianDoc(text);
+    S.step=2;
+  }catch(e){S.err="Errore OCR: "+(e.message||"immagine non leggibile.");}
+  S.loading=false; S.ocrProgress=0; S.ocrStatus=""; render();
+}
+
+function doPaste(){
+  if(!S.pasteText.trim()){S.err="Incolla il testo prima di procedere.";render();return;}
+  S.ocrRaw=S.pasteText;
+  S.cdata=parseItalianDoc(S.pasteText);
+  S.step=2; render();
+}
+
+async function handleTplFile(file){
+  const inner=qs("tpl-drop-inner");
+  if(inner) inner.innerHTML=`<div style="font-size:30px;margin-bottom:6px">⏳</div><div style="font-weight:600;color:#6366f1">Elaborazione...</div>`;
+  const errDiv=qs("tpl-err");
+  try{
+    const ext=file.name.split(".").pop().toLowerCase();
+    let content="";
+    if(ext==="docx"){
+      await loadScript("https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js");
+      const ab=await toAB(file);const r=await mammoth.extractRawText({arrayBuffer:ab});content=r.value;
+    } else if(ext==="pdf"||file.type==="application/pdf"){
+      await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      const ab=await toAB(file);const pdf=await window.pdfjsLib.getDocument({data:ab}).promise;
+      for(let p=1;p<=Math.min(pdf.numPages,10);p++){const page=await pdf.getPage(p);const tc=await page.getTextContent();content+=tc.items.map(i=>i.str).join(" ")+"\n";}
+    } else {content=await toText(file);}
+    if(!content.trim())throw new Error("File vuoto o non leggibile.");
+    const tpl={id:uid(),name:file.name.replace(/\.[^/.]+$/,""),content:content.slice(0,20000),format:ext,color:COLORS[S.customTpls.length%COLORS.length],uploadedAt:new Date().toISOString(),size:(file.size/1024).toFixed(1)+" KB"};
+    storageSet("tpl:"+tpl.id,tpl);
+    loadCustomTpls(); render();
+  }catch(e){
+    if(errDiv){errDiv.textContent="⚠ "+(e.message||"Errore caricamento.");errDiv.style.display="block";}
+    render();
+  }
+}
+
+function selectTemplate(tpl, isBuiltin){
+  S.selTpl=tpl; S.docEditable=false;
+  if(isBuiltin){S.docTxt=tpl.gen(S.cdata);}
+  else{
+    let filled=applySubstitutions(tpl.content,S.cdata);
+    const extra=buildContext();
+    if(extra) filled+="\n\n"+extra;
+    S.docTxt=filled;
+  }
+  S.step=4; render();
+}
+
+function buildContext(){
+  const parts=[
+    ...S.extraDocs.filter(d=>d.text).map(d=>"--- "+d.label+" ---\n"+d.text),
+    ...S.extraPastes.filter(d=>d.text&&d.text.trim()).map(d=>"--- "+(d.label||"Testo aggiuntivo")+" ---\n"+d.text),
+  ];
+  return parts.length?"DOCUMENTI DI RIFERIMENTO:\n"+parts.join("\n\n"):"";
+}
+
+function doPrint(){
+  const w=window.open("","_blank");
+  w.document.write(`<!DOCTYPE html><html><head><title>${S.selTpl?.name||"Documento"}</title><style>body{font-family:'Courier New',monospace;padding:40px;font-size:13px;line-height:1.8;white-space:pre-wrap;color:#111}@media print{body{padding:20px}}</style></head><body>${S.docTxt.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</body></html>`);
+  w.document.close(); setTimeout(()=>w.print(),300);
+}
+
+function downloadTxt(){
+  const blob=new Blob([S.docTxt],{type:"text/plain;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=(S.selTpl?.name||"documento")+"_"+(S.cdata.cognome||"cliente")+".txt";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ── LIBRARY LOADER STATE ─────────────────────────────────
+const LIBS = {
+  tesseract: { label:"Tesseract OCR", src:"https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js", state:"idle" },
+  pdfjs:     { label:"PDF.js",        src:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",          state:"idle" },
+  mammoth:   { label:"Mammoth (DOCX)",src:"https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js",state:"idle" },
+};
+
+function renderLibBar(){
+  const items = Object.entries(LIBS).map(([k,lib])=>{
+    const col = lib.state==="ok"?"#16a34a":lib.state==="loading"?"#6366f1":lib.state==="err"?"#dc2626":"#475569";
+    const bg  = lib.state==="ok"?"#f0fdf4":lib.state==="loading"?"#eef2ff":lib.state==="err"?"#fef2f2":"#f8fafc";
+    const bc  = lib.state==="ok"?"#bbf7d0":lib.state==="loading"?"#c7d2fe":lib.state==="err"?"#fecaca":"#e2e8f0";
+    const icon= lib.state==="ok"?"✅":lib.state==="loading"?"⏳":lib.state==="err"?"❌":"📦";
+    const lbl = lib.state==="loading"?"Caricamento...":lib.state==="ok"?"Pronta":lib.state==="err"?"Errore":"Non caricata";
+    const btn = lib.state==="idle"||lib.state==="err"
+      ?`<button onclick="loadLib('${k}')" style="padding:3px 10px;border-radius:6px;border:none;background:#3b82f6;color:white;font-size:11px;font-weight:600;cursor:pointer">Carica</button>`
+      :"";
+    return `<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:${bg};border:1.5px solid ${bc}">
+      <span style="font-size:15px">${icon}</span>
+      <div style="flex:1">
+        <div style="font-weight:700;font-size:12px;color:#0f172a">${lib.label}</div>
+        <div style="font-size:11px;color:${col}">${lbl}</div>
+      </div>
+      ${btn}
+    </div>`;
+  }).join("");
+
+  const allOk = Object.values(LIBS).every(l=>l.state==="ok");
+  const anyIdle = Object.values(LIBS).some(l=>l.state==="idle"||l.state==="err");
+
+  return `<div style="background:#1e293b;padding:10px 16px;border-bottom:1px solid #334155">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <div style="font-size:12px;font-weight:700;color:#94a3b8;letter-spacing:.06em;text-transform:uppercase">Librerie Esterne</div>
+      ${anyIdle?`<button onclick="loadAllLibs()" style="padding:4px 12px;border-radius:7px;border:none;background:#6366f1;color:white;font-size:12px;font-weight:700;cursor:pointer">⬇ Carica tutte</button>`
+               :`<span style="font-size:11px;color:#22c55e;font-weight:700">✓ Tutto pronto</span>`}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">${items}</div>
+    ${!allOk?`<div style="margin-top:6px;font-size:11px;color:#64748b">Richiede connessione internet. Dopo il primo caricamento le librerie rimangono in cache.</div>`:""}
+  </div>`;
+}
+
+async function loadLib(key){
+  const lib = LIBS[key];
+  lib.state = "loading"; renderLibBar_update();
+  try {
+    await loadScript(lib.src);
+    if(key==="pdfjs"){
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+    lib.state = "ok";
+  } catch(e) {
+    lib.state = "err";
+  }
+  renderLibBar_update();
+}
+
+async function loadAllLibs(){
+  await Promise.all(Object.keys(LIBS).map(k=> LIBS[k].state!=="ok" ? loadLib(k) : Promise.resolve()));
+}
+
+function renderLibBar_update(){
+  const bar = document.getElementById("lib-bar");
+  if(bar) bar.outerHTML = `<div id="lib-bar">${renderLibBar()}</div>`;
+  else {
+    const existing = document.querySelector("[data-libbar]");
+    if(existing) existing.innerHTML = renderLibBar();
+  }
+}
+
+// Patch render to include lib bar
+const _origRender = render;
+render = function(){
+  const app = qs("app");
+  app.innerHTML = `
+    ${renderHeader()}
+    <div id="lib-bar" data-libbar>${renderLibBar()}</div>
+    ${S.view==="templates"?renderTemplates():renderMainFlow()}
+  `;
+  attachEvents();
+};
+
+// ── INIT ──────────────────────────────────────────────────
+loadCustomTpls();
+render();
+</script>
+</body>
+</html>
